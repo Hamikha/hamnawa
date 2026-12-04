@@ -1,9 +1,84 @@
-# Hamnawa Ears: Pakistani Urdu speech recognition that stays silent on non-speech
+# Hamnawa (ہمنوا): a Pakistani Urdu speech-to-speech assistant
 
-Training and evaluation code for **Hamnawa Ears v4**, a fine-tune of `openai/whisper-large-v3-turbo` for Pakistani Urdu and Urdu-English code-switching. It is the speech-recognition part of Hamnawa (ہمنوا), a Pakistani Urdu voice assistant.
+Speak Urdu to it and it answers in spoken Urdu. Hamnawa runs fully on your own GPU and has three parts:
 
-- **Model:** https://huggingface.co/Hami23/hamnawa-ears-urdu-v4
-- **Results, limitations and data licences:** see the model card. This README covers the code.
+| Part | Model | What it does |
+|---|---|---|
+| Ears | [Hamnawa Ears v4](https://huggingface.co/Hami23/hamnawa-ears-urdu-v4), a Whisper-turbo fine-tune | Turns Pakistani Urdu speech into text, and stays silent on coughs, laughs and background noise |
+| Brain | Gemma 4 26B-A4B (Q4_0), served by llama.cpp | Writes the reply. Arithmetic, prices and times are computed directly, without the language model |
+| Mouth | Urdu OmniVoice | Speaks the reply. Numbers, dates and English words are first rewritten as spoken Urdu |
+
+## Quick start
+
+**Requirements:**
+- An NVIDIA GPU with about 24 GB of memory. The measured peak was about 19 GB: 13.8 GB for Gemma plus 4–5 GB for the ears and mouth.
+- About 20 GB of disk space.
+- Windows (tested). Linux should work, but `hamnawa setup` cannot fetch llama.cpp for it; see below.
+
+```bash
+pip install torch --index-url https://download.pytorch.org/whl/cu128    # or the CUDA build for your system
+pip install .
+hamnawa setup
+hamnawa talk
+```
+
+`hamnawa setup` downloads everything once:
+- llama.cpp build b12927;
+- Gemma 4 26B-A4B Q4_0 (14.4 GB);
+- the ears and the mouth.
+
+`hamnawa setup --dry-run` shows what it will download without downloading it. Files go to `~/.hamnawa`; set `HAMNAWA_HOME` to use another folder. If Hugging Face asks you to accept a model licence, setup prints the page to visit. Then run `hf auth login` and run setup again.
+
+`hamnawa talk` listens on your default microphone. Speak, pause, and Hamnawa answers.
+
+**Useful options:**
+
+```bash
+hamnawa talk --list-mics                      # show microphones
+hamnawa talk --mic 2                          # choose one
+hamnawa talk --ptt                            # press Enter to talk instead of hands-free
+hamnawa talk --save-session my_session        # keep the audio and transcripts (off by default)
+hamnawa reply --wav question.wav --out answer.wav   # one turn from a file, no microphone needed
+hamnawa talk --voice clip.wav                 # speak in another voice (a 5–10 s clean clip)
+```
+
+On Linux, or to reuse files you already have: `--llama-server PATH` and `--gguf PATH`.
+
+**Voice:** Hamnawa speaks with a bundled default voice, a public-domain (CC0) Common Voice recording. `--voice` copies the voice of any short clip; the ears transcribe the clip automatically. Only use voices you have permission to use.
+
+## Speed
+
+These were measured on one RTX 5090, replaying recorded test turns through the full pipeline over four runs. The time runs from the end of the user's turn to the first sound of the reply:
+
+| | Typical (median) | Slow turns (95th percentile) |
+|---|---|---|
+| All turns | 0.65–0.78 s | 0.86–1.07 s |
+
+Live use adds the pause Hamnawa waits for to decide you have finished speaking (0.75 s by default; `--silence-sec` changes it). Calculation turns skip the language model, so they are faster.
+
+**Current limitations:**
+- **Half-duplex:** you cannot interrupt while it speaks.
+- **Short memory:** it remembers the last two exchanges.
+- **Fixed facts:** its built-in facts card was checked on 2 Dec 2026.
+
+## How it fits together
+
+```
+hamnawa/
+  assistant/   live loop: microphone, end-of-turn detection, playback, default voice
+  ears/        speech recognition: decoding with the "allow silence" switch, plus training and evaluation
+  brain/       llama.cpp server control, streaming chat, system prompt, setup downloads
+  mouth/       OmniVoice synthesis and audio clean-up
+  text/        Urdu text: WER normaliser, numbers to words, spoken-text normaliser, arithmetic
+  cli.py       the `hamnawa` command
+scripts/       dataset downloads for the ears evaluation
+configs/       ears_v4.json, the exact ears training recipe
+tests/         CPU tests (no downloads)
+```
+
+## The ears
+
+Hamnawa Ears v4 fine-tunes `openai/whisper-large-v3-turbo` for Pakistani Urdu and Urdu-English code-switching. The [model card](https://huggingface.co/Hami23/hamnawa-ears-urdu-v4) has the full results and limitations.
 
 | | Stock whisper-large-v3-turbo | Hamnawa Ears v4 |
 |---|---|---|
@@ -13,44 +88,12 @@ Training and evaluation code for **Hamnawa Ears v4**, a fine-tune of `openai/whi
 | Everyday sounds never seen in training (ESC-50): clips where text is produced | 99.90% | **7.15%** |
 
 The non-speech result needs two things together:
-
 - training on non-speech clips with an empty transcript;
-- letting the decoder end immediately, i.e. removing the end-of-text token from Whisper's `begin_suppress_tokens`.
+- letting the decoder stop at once, i.e. removing the end-of-text token from Whisper's `begin_suppress_tokens`.
 
 Neither works alone. The idea follows Calm-Whisper (arXiv:2505.12969); this repo applies it to Pakistani Urdu and measures each part separately.
 
-## Repository layout
-
-```
-hamnawa/
-  text/normalize.py     Urdu text normalisation used for every WER/CER number (normalize_urdu_for_wer)
-  ears/data.py          dataset loading and mixing, FLEURS test-sentence leak filter, Devanagari filter
-  ears/noise.py         non-speech (empty-target) training clips: real VocalSound + synthetic noise
-  ears/train.py         LoRA fine-tuning and merge into a standalone model
-  ears/decode.py        model loading and transcription, including the "allow silence" switch
-  ears/evaluate.py      evaluation suite: WER/CER, paired bootstrap CIs, non-speech output rates
-  ears/audio.py, microphone.py, files.py, runtime.py   audio I/O and environment helpers
-scripts/
-  fetch_vocalsound.py   downloads VocalSound and writes train/test manifests (split by speaker)
-  fetch_esc50.py        downloads ESC-50 for the real-noise evaluation
-configs/
-  ears_v4.json          the exact v4 training recipe
-tests/                  small CPU tests (no downloads)
-```
-
-## Install
-
-Install PyTorch for your platform first (https://pytorch.org). v4 was trained with `torch 2.11` and CUDA 12.8. Then:
-
-```bash
-pip install -r requirements.txt
-```
-
-`requirements.txt` pins the versions used for training. Loading or decoding audio from a file path needs FFmpeg; `imageio-ffmpeg` provides a copy.
-
-Run every command from the repository root. Data, caches, checkpoints and results go to `data/`, `cache/`, `checkpoints/` and `outputs/` under the current directory. Change them with `--data-dir`, `--cache-dir` and `--out-dir`.
-
-## Use the released model
+### Use the ears on their own
 
 ```python
 from transformers import pipeline
@@ -59,9 +102,7 @@ asr = pipeline("automatic-speech-recognition", model="Hami23/hamnawa-ears-urdu-v
 print(asr("clip.wav")["text"])   # "" when the clip contains no speech
 ```
 
-The released `generation_config.json` already allows silence and makes Urdu the default language.
-
-## Reproduce the evaluation
+### Reproduce the evaluation
 
 ```bash
 python scripts/fetch_vocalsound.py
@@ -78,38 +119,53 @@ python -m hamnawa.ears.evaluate \
 
 **Evaluation sets:**
 
-| `--sets` name | Data | Source |
-|---|---|---|
-| `fleurs` | FLEURS ur_pk test | downloaded from the Hub |
-| `bench` | UrduSpeech benchmark test split | downloaded from the Hub |
-| `vocal` | VocalSound, test speakers only | `fetch_vocalsound.py` |
-| `realnoise` | ESC-50 | `fetch_esc50.py` |
-| `nonspeech` | synthetic noise | generated |
+| `--sets` name | Data |
+|---|---|
+| `fleurs` | FLEURS ur_pk test |
+| `bench` | UrduSpeech benchmark test split |
+| `vocal` | VocalSound, test speakers |
+| `realnoise` | ESC-50 |
+| `nonspeech` | synthetic noise |
 
 **What the suite reports:**
 - Corpus-level WER and CER after `normalize_urdu_for_wer`.
 - Paired bootstrap 95% CIs: 2,000 resamples, seed 1234 for intervals and 4321 for differences.
 - The share of non-speech clips where the model outputs any text.
 
-`--allow-empty-models` runs each listed model with silence allowed. The released model already allows silence by default. To reproduce the "v4 without allow-silence" column of the model card, first set `begin_suppress_tokens` back to `[220, 50257]` in a local copy of the model.
+The released model already allows silence by default. To reproduce the model card's "v4 without allow-silence" column, set `begin_suppress_tokens` back to `[220, 50257]` in a local copy of the model.
 
-## Retrain v4
+Data, caches and results go to `data/`, `cache/` and `outputs/` under the current directory (`--data-dir`, `--cache-dir`, `--out-dir`).
+
+### Retrain the ears
 
 ```bash
-python scripts/fetch_vocalsound.py          # real non-speech clips (training speakers only)
+python scripts/fetch_vocalsound.py
 python -m hamnawa.ears.train --config configs/ears_v4.json
 ```
 
 **What the recipe does:**
-- LoRA r=64 / alpha=128 on whisper-large-v3-turbo, learning rate 1.5e-4, 9,600 steps, effective batch size 32.
-- FLEURS ur_pk train ×3, UrduSpeech and `abidanoaman/unified-urdu-speech-asr`.
-- 8% of items are non-speech with an empty target, half of them real VocalSound clips.
-- Labels containing Devanagari are dropped.
-- Any training sentence that matches a FLEURS validation or test sentence is removed.
+- LoRA r=64 / alpha=128 on whisper-large-v3-turbo, learning rate 1.5e-4, 9,600 steps, effective batch size 32, on one 32 GB GPU.
+- **Data:**
+  - FLEURS ur_pk train ×3, UrduSpeech and `abidanoaman/unified-urdu-speech-asr`.
+  - 8% of items are non-speech with an empty target, half of them real VocalSound clips.
+  - Labels containing Devanagari are dropped.
+  - Training sentences matching a FLEURS validation or test sentence are removed.
 
-The run writes `checkpoints/<run_name>/lora_best` and the merged model to `checkpoints/<run_name>/merged_best`. v4 was trained on a single 32 GB GPU.
+Command-line flags override the config (e.g. `--max-steps 400`).
 
-Command-line flags override the config, e.g. `--max-steps 400` for a quick trial. See `python -m hamnawa.ears.train --help`.
+## How this release was checked
+
+The code was reorganised from the original research scripts by moving it, not rewriting it, and then checked against the originals.
+
+**Ears:**
+- Every moved function was compared structurally with the original.
+- The WER normaliser gave identical output on 31,000+ strings.
+- Rescoring the saved outputs reproduced every published number to two decimals.
+- Decoding gave identical transcripts.
+
+**Assistant:**
+- On CPU, the spoken-text normaliser, number verbaliser and arithmetic gave identical results on more than 3,000 inputs.
+- On an RTX 5090, 20 recorded turns (chat, calculations, dates) went through the original and the packaged assistant. Transcripts, routing, brain replies, spoken text and audio length were identical on all 20.
 
 ## Tests
 
@@ -117,35 +173,23 @@ Command-line flags override the config, e.g. `--max-steps 400` for a quick trial
 python -m unittest discover tests
 ```
 
-## Verification of this code release
-
-This repository was reorganised from the original research scripts by moving code without changing its logic. Before release, it was checked against the originals:
-
-- Every moved function was compared structurally with the original.
-- The normaliser gave identical output on 31,000+ reference and hypothesis strings.
-- Rescoring the saved per-utterance outputs reproduced every published number to two decimals. This includes FLEURS 21.95 / 16.18 and the benchmark 82.07 / 16.81.
-- Decoding the same audio with old and new code gave identical transcripts.
-
-## Status and scope
-
-- **Research code.** It was developed on Windows with a single GPU; Linux should work but has not been tested.
-- **The rest of the assistant is not here yet.** The full Hamnawa voice assistant (the language-model "brain" and the speech-synthesis "voice") will be released separately.
-
 ## Licence
 
-- **Code:** Apache-2.0 (see `LICENSE`).
-- **Model weights:** CC-BY-SA-4.0, on Hugging Face.
-- **Models and datasets this code downloads:** each keeps its own licence; see `THIRD_PARTY.md`.
+- **Code:** Apache-2.0 (`LICENSE`).
+- **Ears weights:** CC-BY-SA-4.0.
+- **The mouth model is non-commercial (CC-BY-NC)**, so the assistant as a whole is for research and personal use only.
+
+`THIRD_PARTY.md` lists every model, dataset and the default voice, with their licences.
 
 ## Citation
 
 ```bibtex
-@misc{hamnawa_ears_v4,
-  title  = {Hamnawa Ears v4: Pakistani Urdu Whisper-turbo that stays silent on non-speech},
+@misc{hamnawa_2026,
+  title  = {Hamnawa: a Pakistani Urdu speech-to-speech assistant},
   author = {Hammad Ahmad},
   year   = {2026},
   url    = {https://huggingface.co/Hami23/hamnawa-ears-urdu-v4}
 }
 ```
 
-Please also cite Calm-Whisper (arXiv:2505.12969), whose idea of training on non-speech this work builds on.
+Please also cite Calm-Whisper (arXiv:2505.12969), whose idea of training on non-speech the ears build on.

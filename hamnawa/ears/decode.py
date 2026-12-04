@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from hamnawa.ears.noise import is_vocal_sound_only
 from hamnawa.ears.noise import strip_fillers
 from scipy.signal import butter
@@ -246,3 +246,56 @@ def _load_model(P: dict[str, Any], path: str, device: Any) -> tuple[Any, Any, An
     if hasattr(model.config, "apply_spec_augment"):
         model.config.apply_spec_augment = False
     return model, processor, dtype
+
+
+class UrduASRFrontEnd:
+
+    def __init__(
+        self,
+        model_path: str,
+        device: str = "cuda:0",
+        gate: GateConfig | None = None,
+        prefer_silero: bool = True,
+        max_new_tokens: int = 240,
+        allow_empty: bool = False,
+    ) -> None:
+        import torch
+        from transformers import AutoModelForSpeechSeq2Seq, AutoProcessor
+
+        from hamnawa.ears.audio import load_hf_resource
+
+        self.device = torch.device(device if torch.cuda.is_available() else "cpu")
+        self.dtype = torch.bfloat16 if self.device.type == "cuda" else torch.float32
+        self.processor = load_hf_resource(AutoProcessor.from_pretrained, model_path)
+        self.model = load_hf_resource(
+            AutoModelForSpeechSeq2Seq.from_pretrained, model_path, dtype=self.dtype, low_cpu_mem_usage=True
+        ).to(self.device)
+        self.model.eval()
+        self.model.config.use_cache = True
+        self.gate = gate or GateConfig()
+        self.vad, self.vad_kind = make_vad(prefer_silero)
+        self.max_new_tokens = int(max_new_tokens)
+        self.allow_empty = bool(allow_empty)
+        print(f"[ASR FrontEnd] {model_path} | VAD={self.vad_kind} | allow_empty={self.allow_empty} | gate={asdict(self.gate)}")
+
+        warm = (0.01 * np.random.default_rng(0).standard_normal(SR)).astype(np.float32)
+        for _ in range(2):
+            whisper_generate_with_confidence(self.model, self.processor, [warm], self.device, self.dtype, 8,
+                                             allow_empty=self.allow_empty)
+
+    def transcribe(self, wav_16k: np.ndarray) -> dict[str, Any]:
+        t0 = time.perf_counter()
+        trimmed, speech_sec = vad_trim(wav_16k, self.vad)
+        vad_ms = (time.perf_counter() - t0) * 1000.0
+        if speech_sec < self.gate.min_speech_sec or len(trimmed) < 1600:
+            return {"text": "", "raw_text": "", "rejected": True, "reason": "no_speech_vad", "avg_logprob": None,
+                    "speech_sec": round(speech_sec, 3), "vad_ms": round(vad_ms, 1), "asr_ms": 0.0, "decoded_tokens": 0}
+        texts, avgs, counts, asr_ms = whisper_generate_with_confidence(
+            self.model, self.processor, [trimmed], self.device, self.dtype, self.max_new_tokens,
+            allow_empty=self.allow_empty,
+        )
+        final, rejected, reason = apply_gate(texts[0], avgs[0], speech_sec, self.gate)
+        return {"text": final, "raw_text": texts[0], "rejected": rejected, "reason": reason,
+                "avg_logprob": None if avgs[0] is None else round(avgs[0], 4),
+                "speech_sec": round(speech_sec, 3), "vad_ms": round(vad_ms, 1), "asr_ms": round(asr_ms, 1),
+                "decoded_tokens": counts[0] if avgs[0] is not None else None}

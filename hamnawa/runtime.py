@@ -32,9 +32,9 @@ def get_ffmpeg_executable(project_root: Path | None = None) -> str | None:
 
     return shutil.which("ffmpeg")
 
-def configure_local_environment(data_dir: Path = Path('data'), cache_dir: Path = Path('cache'), out_dir: Path = Path('outputs')) -> Path:
+def configure_local_environment(data_dir: Path = Path('data'), cache_dir: Path = Path('cache'), out_dir: Path = Path('outputs'), *, project_root: Path | None = None) -> Path:
     global CACHE_DIR
-    project_root = get_project_root()
+    project_root = project_root or get_project_root()
     CACHE_DIR = Path(cache_dir).resolve()
 
     for stream_name in ("stdout", "stderr"):

@@ -4,6 +4,7 @@ checkpoints/
 outputs/
 
 *.wav
+!hamnawa/assistant/default_voice/*.wav
 *.mp3
 *.flac
 *.ogg
