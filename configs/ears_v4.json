@@ -1,0 +1,21 @@
+{
+  "run_name": "v4_whisper_turbo_urdu",
+  "max_steps": 9600,
+  "eval_steps": 400,
+  "batch_size": 16,
+  "grad_accum": 2,
+  "lr": 0.00015,
+  "min_lr": 1.5e-05,
+  "warmup_steps": 200,
+  "lora_r": 64,
+  "lora_alpha": 128,
+  "aug_prob": 0.55,
+  "fleurs_repeat": 3,
+  "grad_checkpointing": true,
+  "nonspeech_frac": 0.08,
+  "real_nonspeech_manifest": "data/vocalsound/train.csv",
+  "real_nonspeech_share": 0.5,
+  "drop_nonurdu_script": true,
+  "eval_json": "outputs/v4_asr_eval.json",
+  "resume": true
+}
