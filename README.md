@@ -32,7 +32,7 @@ Activate the environment for your shell:
 Your prompt should now start with `(.venv)`. Then:
 
 ```bash
-pip install torch --index-url https://download.pytorch.org/whl/cu128    # or the CUDA build for your system
+pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu128    # or the CUDA build for your system
 pip install .
 hamnawa setup
 hamnawa talk
