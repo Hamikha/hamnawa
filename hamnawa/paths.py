@@ -15,7 +15,7 @@ def prepare_environment(home: Path) -> None:
 
     default_hf = Path(os.environ.get("HF_HOME") or Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "huggingface")
     os.environ.setdefault("HF_TOKEN_PATH", str(default_hf / "token"))
-    configure_local_environment(home / "data", home / "cache", home / "outputs", project_root=home)
+    configure_local_environment(home / "data", home / "cache", home / "outputs", project_root=home, quiet_hub=False)
 
 
 def print_gpu(device) -> None:

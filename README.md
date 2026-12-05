@@ -16,6 +16,22 @@ Speak Urdu to it and it answers in spoken Urdu. Hamnawa runs fully on your own G
 - Windows (tested). Linux should work, but `hamnawa setup` cannot fetch llama.cpp for it; see below.
 
 ```bash
+git clone https://github.com/Hamikha/hamnawa.git
+cd hamnawa
+python -m venv .venv
+```
+
+Activate the environment for your shell:
+
+| Shell | Command |
+|---|---|
+| Windows Command Prompt | `.venv\Scripts\activate.bat` |
+| Windows PowerShell | `.\.venv\Scripts\Activate.ps1` (if blocked: `Set-ExecutionPolicy -Scope Process Bypass`) |
+| Linux | `source .venv/bin/activate` |
+
+Your prompt should now start with `(.venv)`. Then:
+
+```bash
 pip install torch --index-url https://download.pytorch.org/whl/cu128    # or the CUDA build for your system
 pip install .
 hamnawa setup
@@ -25,11 +41,13 @@ hamnawa talk
 `hamnawa setup` downloads everything once:
 - llama.cpp build b12927;
 - Gemma 4 26B-A4B Q4_0 (14.4 GB);
-- the ears and the mouth.
+- the ears, the mouth and the mouth's audio tokenizer.
 
 `hamnawa setup --dry-run` shows what it will download without downloading it. Files go to `~/.hamnawa`; set `HAMNAWA_HOME` to use another folder. If Hugging Face asks you to accept a model licence, setup prints the page to visit. Then run `hf auth login` and run setup again.
 
 `hamnawa talk` listens on your default microphone. Speak, pause, and Hamnawa answers.
+
+The first `hamnawa talk` takes about a minute to load; later starts take about 15 s. Use a local microphone or headset: Remote Desktop audio adds delay and lowers recognition quality. Add `--verbose` before the command (`hamnawa --verbose talk`) to see third-party logs.
 
 **Useful options:**
 
@@ -39,6 +57,7 @@ hamnawa talk --mic 2                          # choose one
 hamnawa talk --ptt                            # press Enter to talk instead of hands-free
 hamnawa talk --save-session my_session        # keep the audio and transcripts (off by default)
 hamnawa reply --wav question.wav --out answer.wav   # one turn from a file, no microphone needed
+hamnawa reply --json --wav question.wav --out answer.wav   # same, with full timings as JSON
 hamnawa talk --voice clip.wav                 # speak in another voice (a 5–10 s clean clip)
 ```
 

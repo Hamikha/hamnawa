@@ -252,23 +252,27 @@ class LlamaServerProcess:
         return txt[-max_chars:] if len(txt) > max_chars else txt
 
     def stop(self) -> None:
-        if self._proc is not None:
-            try:
-                self._proc.terminate()
-                self._proc.wait(timeout=8.0)
-            except Exception:
+        try:
+            if self._proc is not None:
+                process = self._proc
+                self._proc = None
                 try:
-                    self._proc.kill()
-                    self._proc.wait(timeout=3.0)
-                except Exception:
+                    process.terminate()
+                    process.wait(timeout=8.0)
+                except (Exception, KeyboardInterrupt):
+                    try:
+                        process.kill()
+                        process.wait(timeout=3.0)
+                    except (Exception, KeyboardInterrupt):
+                        pass
+        finally:
+            if self._log_fh is not None:
+                log_file = self._log_fh
+                self._log_fh = None
+                try:
+                    log_file.close()
+                except (Exception, KeyboardInterrupt):
                     pass
-            self._proc = None
-        if self._log_fh is not None:
-            try:
-                self._log_fh.close()
-            except Exception:
-                pass
-            self._log_fh = None
 
     def __enter__(self) -> LlamaServerProcess:
         self.start()

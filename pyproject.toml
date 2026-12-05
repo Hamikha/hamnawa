@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "hamnawa"
-version = "0.1.0"
+version = "0.1.1"
 description = "Local Pakistani Urdu speech-to-speech assistant and ASR research code"
 readme = "README.md"
 requires-python = ">=3.10"

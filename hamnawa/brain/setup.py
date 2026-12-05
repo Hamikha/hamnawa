@@ -247,7 +247,7 @@ def setup(home: Path, *, dry_run: bool = False, llama_server: Path | None = None
         if gemma_name not in gemma_files:
             raise FileNotFoundError(f"{gemma_id}: {gemma_name}")
         print(f"{gemma_id}: {gemma_name} ({gemma_files[gemma_name]} bytes)")
-    prefetch_repos = (DEFAULT_EARS, DEFAULT_MOUTH)
+    prefetch_repos = (DEFAULT_EARS, DEFAULT_MOUTH, "eustlb/higgs-audio-v2-tokenizer")
     for repo_id in prefetch_repos:
         _, model_files = _model_info(repo_id, api)
         for name, size in sorted(model_files.items()):

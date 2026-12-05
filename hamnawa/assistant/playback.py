@@ -164,9 +164,14 @@ class PersistentStreamPlayer:
 
     def close(self) -> None:
         if self._stream is not None:
-            try:
-                self._stream.stop()
-                self._stream.close()
-            except Exception:
-                pass
+            stream = self._stream
             self._stream = None
+            try:
+                stream.stop()
+            except (Exception, KeyboardInterrupt):
+                pass
+            finally:
+                try:
+                    stream.close()
+                except (Exception, KeyboardInterrupt):
+                    pass

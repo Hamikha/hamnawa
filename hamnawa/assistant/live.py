@@ -583,15 +583,26 @@ class HamnawaRuntime:
         return res
 
     def close(self) -> None:
-        if self.mouth_worker is not None:
-            self.mouth_worker.stop()
-            self.mouth_worker = None
-        if self.player is not None:
-            self.player.close()
-            self.player = None
-        if self.server is not None:
-            self.server.stop()
-            self.server = None
+        try:
+            self._close_resource("mouth_worker", "stop")
+        finally:
+            try:
+                self._close_resource("player", "close")
+            finally:
+                self._close_resource("server", "stop")
+
+    def _close_resource(self, name: str, method: str) -> None:
+        resource = getattr(self, name)
+        if resource is None:
+            return
+        try:
+            getattr(resource, method)()
+        except KeyboardInterrupt:
+            pass
+        except Exception as exc:
+            print(f"[Shutdown Warn] {name}: {exc}")
+        finally:
+            setattr(self, name, None)
 
     def __enter__(self) -> HamnawaRuntime:
         self.start()
@@ -753,8 +764,7 @@ def run_live_session(args: argparse.Namespace, home: Path) -> int:
                                 history=history if args.history else None,
                                 print_stream=True,
                             )
-                        except (EOFError, KeyboardInterrupt):
-                            print(f"\n[{ASSISTANT_NAME_EN}] Session ended.")
+                        except EOFError:
                             break
                         except Exception as exc:
                             print(f"\n[Turn Error] {type(exc).__name__}: {exc}")
@@ -789,8 +799,7 @@ def run_live_session(args: argparse.Namespace, home: Path) -> int:
                         )
                         vad_commit_t = getattr(detector, "last_utterance_commit_t", None) or time.perf_counter()
                         last_voiced_t = getattr(detector, "last_utterance_voiced_t", None) or vad_commit_t
-                except (EOFError, KeyboardInterrupt):
-                    print(f"\n[{ASSISTANT_NAME_EN}] Session ended.")
+                except EOFError:
                     break
 
                 if len(user_wav) < int(0.30 * 16000):
@@ -808,8 +817,7 @@ def run_live_session(args: argparse.Namespace, home: Path) -> int:
                         print_stream=True,
                         vad_commit_t=vad_commit_t,
                     )
-                except (EOFError, KeyboardInterrupt):
-                    print(f"\n[{ASSISTANT_NAME_EN}] Session ended.")
+                except EOFError:
                     break
                 except Exception as exc:
                     print(f"\n[Turn Error] {type(exc).__name__}: {exc}")
@@ -845,7 +853,12 @@ def run_live_session(args: argparse.Namespace, home: Path) -> int:
                     disk_pool.submit(_save_turn_artifacts, sess_dir, turn, raw_user_wav, proc_user_wav, asst_wav, row)
     finally:
         if disk_pool is not None:
-            disk_pool.shutdown(wait=True)
+            try:
+                disk_pool.shutdown(wait=True)
+            except KeyboardInterrupt:
+                pass
+            except Exception as exc:
+                print(f"[Shutdown Warn] Session writer: {exc}")
 
     if sess_dir is not None:
         print(f"[{ASSISTANT_NAME_EN}] Logs saved to {sess_dir}")

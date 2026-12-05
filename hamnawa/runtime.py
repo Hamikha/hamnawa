@@ -32,7 +32,7 @@ def get_ffmpeg_executable(project_root: Path | None = None) -> str | None:
 
     return shutil.which("ffmpeg")
 
-def configure_local_environment(data_dir: Path = Path('data'), cache_dir: Path = Path('cache'), out_dir: Path = Path('outputs'), *, project_root: Path | None = None) -> Path:
+def configure_local_environment(data_dir: Path = Path('data'), cache_dir: Path = Path('cache'), out_dir: Path = Path('outputs'), *, project_root: Path | None = None, quiet_hub: bool = True) -> Path:
     global CACHE_DIR
     project_root = project_root or get_project_root()
     CACHE_DIR = Path(cache_dir).resolve()
@@ -77,12 +77,13 @@ def configure_local_environment(data_dir: Path = Path('data'), cache_dir: Path =
         "TEMP": str(cache_root / "tmp"),
         "TMPDIR": str(cache_root / "tmp"),
         "TOKENIZERS_PARALLELISM": "false",
-        "HF_HUB_DISABLE_SYMLINKS_WARNING": "1",
         "PYTHONUTF8": "1",
         "PYTHONIOENCODING": "utf-8",
     }
     for key, value in env_overrides.items():
         os.environ[key] = value
+    if quiet_hub:
+        os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
     tempfile.tempdir = str(cache_root / "tmp")
 
     env_file = project_root / ".env"
